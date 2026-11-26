@@ -1,6 +1,8 @@
 
 
 
+
+
 <!DOCTYPE html>
 <html lang="pt-br">
     <meta charset="UTF-8">
@@ -152,6 +154,19 @@
         }
         .btn-save:hover { background: #0056b3; }
         .version-note { font-size: 10px; color: #64748b; text-align: center; margin-top: 10px; }
+
+
+/* PAINEL INDEPENDENTE DE RESUMO DE DEBITOS (VALORES CONFERIDOS) */
+.debitos-box { background:#fff; border:1px solid #dbe3ee; border-radius:8px; padding:14px; margin:14px 0 18px; box-shadow:0 4px 14px rgba(15,23,42,.05); }
+.debitos-box h3 { margin:0 0 12px; color:#0f172a; font-size:14px; }
+.debitos-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.debito-item { background:#f8fafc; border:1px solid #e2e8f0; border-radius:7px; padding:10px; }
+.debito-item label { display:block; font-size:11px; color:#64748b; font-weight:700; margin-bottom:5px; }
+.debito-item input { width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box; }
+.debito-total { grid-column:1/-1; background:#eff6ff; border-color:#bfdbfe; }
+.debito-total strong { color:#1d4ed8; font-size:20px; }
+.debitos-note { font-size:11px; color:#64748b; line-height:1.5; margin:10px 0 0; }
+@media(max-width:560px){.debitos-grid{grid-template-columns:1fr}.debito-total{grid-column:auto}}
 
         /* Area do PDF (Preview) */
         .preview-area {
@@ -649,6 +664,21 @@
     </button>
 </div>
         </div>
+
+        <!-- PAINEL DE DEBITOS ESTIMADOS, INDEPENDENTE DO TEXTO COPIADO -->
+        <section class="debitos-box" id="painel-debitos">
+            <h3>💰 Simulação estimada de débitos</h3>
+            <div id="debito-fipe-info" class="debitos-note">Valor FIPE será identificado quando disponível nos dados da consulta.</div>
+            <div id="debito-restricoes" class="debitos-note" style="margin:10px 0;padding:10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc"><strong>Restrições / indicadores:</strong> aguardando consulta.</div>
+            <div class="debitos-grid">
+                <div class="debito-item"><label for="debito-ipva">IPVA estimado (R$)</label><input id="debito-ipva" type="number" min="0" step="0.01" placeholder="0,00" oninput="calcularTotalDebitos()"></div>
+                <div class="debito-item"><label for="debito-multas">Multas verificadas (R$)</label><input id="debito-multas" type="number" min="0" step="0.01" placeholder="0,00" oninput="calcularTotalDebitos()"></div>
+                <div class="debito-item"><label for="debito-licenciamento">Licenciamento estimado (R$)</label><input id="debito-licenciamento" type="number" min="0" step="0.01" placeholder="0,00" oninput="calcularTotalDebitos()"></div>
+                <div class="debito-item debito-total"><label>TOTAL ESTIMADO</label><strong id="debito-total">R$ 0,00</strong></div>
+            </div>
+            <p class="debitos-note">Estimativa ilustrativa: IPVA de 3% por exercício, com redução estimada de 5% ao ano sobre a FIPE e licenciamento de R$ 150 por exercício. Confirme os valores oficiais. Multas não são estimadas.</p>
+            <button type="button" id="btn-copiar-debitos" onclick="copiarResumoDebitos()" style="width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer">📋 COPIAR RESUMO DE DÉBITOS</button>
+        </section>
         </div>
     </div>
 
@@ -1147,7 +1177,10 @@ const textoTemDados =
     !textoWorker.includes('RENAVAM: NÃO INFORMADO') &&
     !textoWorker.includes('MARCA/MODELO: NÃO INFORMADO');
 
-const dadosBrutos = data?.dados?.data || data?.data || data;
+const dadosBrutos = data?.dados?.data || data?.dados || data?.data || data;
+
+        preencherDebitosDoWorker(data);
+        mostrarRestricoesConsulta(dadosBrutos);
 
 texto.textContent = (
     textoTemDados
@@ -1349,6 +1382,121 @@ if ('crlv' === 'upa') {
     if (typeof showCustomSignature === 'function') showCustomSignature(data.dataUrl);
   }
 }
+
+
+        function formatarLinhaDebito(nome, valor, largura=20) {
+            const moeda = Number(valor || 0).toLocaleString('pt-BR', {style:'currency',currency:'BRL'});
+            return nome.padEnd(largura, ' ') + moeda;
+        }
+
+        async function copiarResumoDebitos() {
+            const ipva = Number(document.getElementById('debito-ipva')?.value || 0);
+            const multas = Number(document.getElementById('debito-multas')?.value || 0);
+            const licenciamento = Number(document.getElementById('debito-licenciamento')?.value || 0);
+            const taxaServico = 50;
+            const dpvat = 0;
+            const total = ipva + licenciamento + multas + taxaServico + dpvat;
+            const resumo = [
+                '===== RESUMO =====', '',
+                formatarLinhaDebito('IPVA', ipva),
+                formatarLinhaDebito('Licenciamento', licenciamento),
+                formatarLinhaDebito('Seguro (DPVAT)', dpvat),
+                formatarLinhaDebito('Multas', multas),
+                formatarLinhaDebito('Taxa de Serviço', taxaServico), '',
+                '---------------------------',
+                formatarLinhaDebito('TOTAL', total)
+            ].join('\n');
+            const btn = document.getElementById('btn-copiar-debitos');
+            try {
+                await navigator.clipboard.writeText(resumo);
+                if (btn) { const original=btn.textContent; btn.textContent='✅ RESUMO COPIADO'; setTimeout(()=>btn.textContent=original,1800); }
+            } catch (e) {
+                const area=document.createElement('textarea'); area.value=resumo; area.style.position='fixed'; area.style.opacity='0'; document.body.appendChild(area); area.select();
+                try { document.execCommand('copy'); if(btn){const original=btn.textContent;btn.textContent='✅ RESUMO COPIADO';setTimeout(()=>btn.textContent=original,1800);} }
+                catch(err){ alert('Não foi possível copiar automaticamente.\n\n'+resumo); }
+                area.remove();
+            }
+        }
+
+        function calcularTotalDebitos() {
+            const valores = ['debito-ipva','debito-multas','debito-licenciamento']
+                .map(id => Number(document.getElementById(id)?.value || 0));
+            const total = valores.reduce((a,b) => a+b, 0);
+            const el = document.getElementById('debito-total');
+            if (el) el.textContent = total.toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+        }
+
+        function localizarValorFipe(obj) {
+            // Estrutura específica retornada pelo Worker/API: fipe[0].valor
+            const raiz = obj?.data || obj?.dados || obj;
+            const valorDireto = raiz?.fipe?.[0]?.valor;
+            if (valorDireto != null) return converterValorNumerico(valorDireto);
+            // Fallback para outras estruturas conhecidas
+            const chaves = ['valorFipe','precoFipe','preçoFipe','valor_fipe','valorTabelaFipe'];
+            for (const k of chaves) if (raiz?.[k] != null) {
+                const n = converterValorNumerico(raiz[k]); if (n > 0) return n;
+            }
+            return null;
+        }
+
+        function converterValorNumerico(v) {
+            if (typeof v === 'number') return v;
+            if (typeof v !== 'string') return 0;
+            const limpo = v.replace(/[^0-9,.-]/g,'').trim();
+            if (!limpo) return 0;
+            const normalizado = limpo.includes(',') ? limpo.replace(/\./g,'').replace(',', '.') : limpo;
+            const n = Number(normalizado);
+            return Number.isFinite(n) ? n : 0;
+        }
+
+        function mostrarRestricoesConsulta(dadosConsulta) {
+            const raiz = dadosConsulta?.data || dadosConsulta?.dados || dadosConsulta;
+            const el = document.getElementById('debito-restricoes');
+            if (!el) return;
+            const itens = [];
+            for (let i=1;i<=4;i++) {
+                const desc = raiz?.[`descricaoRestricao${i}`];
+                if (desc && !/^(SEM RESTRIÇÃO|SEM RESTRICAO|INEXISTENTE|NÃO INFORMADO)$/i.test(String(desc).trim())) itens.push(String(desc).trim());
+            }
+            if (raiz?.indicadorMultaRenainf === true && !itens.some(x=>/RENAINF/i.test(x))) itens.push('INDICADOR DE MULTA RENAINF');
+            if (raiz?.indicadorRestricaoRenajud === true) itens.push('RESTRIÇÃO RENAJUD');
+            if (raiz?.indicadorComunicacaoVenda === true) itens.push('COMUNICAÇÃO DE VENDA');
+            if (raiz?.indicadorPendenciaEmissao === true) itens.push('PENDÊNCIA DE EMISSÃO');
+            if (raiz?.indicadorRouboFurto === true) itens.push('INDÍCIO/INDICADOR DE ROUBO OU FURTO');
+            const unique = [...new Set(itens)];
+            el.innerHTML = '<strong>Restrições / indicadores:</strong> ' + (unique.length ? unique.map(x=>'• '+x).join('<br>') : 'Nenhuma restrição/indicador sinalizado nos campos recebidos.');
+        }
+
+        // O HTML apenas organiza e exibe os valores calculados pelo Worker.
+        function preencherDebitosDoWorker(retornoWorker) {
+            const info = document.getElementById('debito-fipe-info');
+            const ipvaEl = document.getElementById('debito-ipva');
+            const licEl = document.getElementById('debito-licenciamento');
+            const multasEl = document.getElementById('debito-multas');
+            const totalEl = document.getElementById('debito-total');
+            const deb = retornoWorker?.debitos;
+            const fipe = retornoWorker?.fipe;
+            const valorFipe = Number(fipe?.valorNumerico ?? converterValorNumerico(fipe?.valor));
+            if (!deb || typeof deb !== 'object') {
+                if (info) info.textContent = 'O Worker não retornou o bloco de débitos.';
+                if (ipvaEl) ipvaEl.value = '0,00';
+                if (licEl) licEl.value = '0,00';
+                if (multasEl) multasEl.value = '0,00';
+                if (totalEl) totalEl.textContent = 'R$ 0,00';
+                return;
+            }
+            if (ipvaEl) ipvaEl.value = Number(deb.ipva ?? 0).toFixed(2);
+            if (licEl) licEl.value = Number(deb.licenciamento ?? 0).toFixed(2);
+            if (multasEl) multasEl.value = Number(deb.multas ?? 0).toFixed(2);
+            if (totalEl) totalEl.textContent = Number(deb.total ?? 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+            if (info) {
+                const valor = valorFipe > 0 ? valorFipe.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}) : 'FIPE não informada';
+                const modelo = fipe?.modelo ? ' | '+fipe.modelo : '';
+                const codigo = fipe?.codigo ? ' | Código: '+fipe.codigo : '';
+                info.textContent = valor + modelo + codigo + (deb.observacao ? ' | '+deb.observacao : '');
+            }
+        }
+
 </script><script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"a1d9388ba3f8480d815d2273213c35b0","r":1,"server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
